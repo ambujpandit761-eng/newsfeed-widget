@@ -1,0 +1,14 @@
+{
+  "name": "newsfeed-widget",
+  "version": "1.0.0",
+  "description": "Embeddable vanilla JS newsfeed widget powered by the newsdata.io news API.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=14"
+  },
+  "keywords": ["newsdata-io", "news-api", "widget", "vanilla-js", "newsfeed"],
+  "license": "MIT"
+}
