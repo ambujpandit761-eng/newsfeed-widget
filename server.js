@@ -3,7 +3,7 @@
 // Tiny dependency-free proxy + static server for the newsfeed widget.
 // It reads the newsdata.io API key from the environment so the key never
 // reaches the browser, and forwards a small whitelist of query parameters
-// to the newsdata.io news API (https://newsdata.io).
+// to the newsdata.io news API v2 (https://newsdata.io).
 
 const http = require('http');
 const https = require('https');
@@ -20,12 +20,12 @@ if (!API_KEY) {
 
 const PORT = Number(process.env.PORT) || 3000;
 const PAID = process.env.ENABLE_PAID === '1';
-const UPSTREAM = 'https://newsdata.io/api/1/latest';
+const UPSTREAM = 'https://newsdata.io/api/2/news';
 
 // Safe on a free key.
-const FREE_PARAMS = ['q', 'qInTitle', 'country', 'language', 'category', 'domain', 'image', 'video', 'page'];
+const FREE_PARAMS = ['q', 'q_in_title', 'country', 'language', 'category', 'source_url', 'image', 'video', 'page'];
 // Rejected on a free key; only forwarded when ENABLE_PAID=1.
-const PAID_PARAMS = ['sentiment', 'tag', 'region', 'timeframe', 'full_content'];
+const PAID_PARAMS = ['sentiment', 'tag', 'region', 'timeframe', 'content'];
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -139,8 +139,8 @@ const server = http.createServer(async (req, res) => {
       }
       sendJson(res, 200, {
         results: Array.isArray(resp.json.results) ? resp.json.results : [],
-        nextPage: resp.json.nextPage || null,
-        totalResults: resp.json.totalResults || 0
+        next_page: resp.json.next_page || null,
+        total_results: resp.json.total_results || 0
       });
     } catch (e) {
       sendJson(res, 502, { error: 'Could not reach newsdata.io: ' + e.message });

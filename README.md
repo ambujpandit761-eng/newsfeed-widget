@@ -7,14 +7,14 @@ to run it.
 
 The widget itself has no build step and no dependencies: one CSS file and one JS file. A small
 Node.js server (also dependency-free — it only uses the standard library) keeps your API key
-on the server side and proxies requests to newsdata.io, so the key is never exposed in the
-browser.
+on the server side and proxies requests to the newsdata.io `/2/news` endpoint, so the key is
+never exposed in the browser.
 
 ## Features
 
 - Plain vanilla JS — no framework, no bundler, no install for the widget.
 - Configurable search query, country, language, and category.
-- Cursor-based pagination with a "Load more" button (uses the API's `nextPage` cursor).
+- Cursor-based pagination with a "Load more" button (uses the API's `next_page` cursor).
 - Article cards with source, relative time, image, and an AI summary line when present.
 - Keyword tag chips (returned on the free plan).
 - Per-article sentiment badges and an aggregate sentiment bar.
@@ -91,27 +91,34 @@ Response (trimmed):
 {
   "results": [
     {
+      "id": "...",
       "title": "...",
-      "link": "https://...",
-      "source_name": "...",
-      "pubDate": "2026-06-11 09:12:00",
-      "keywords": ["technology", "startups"],
-      "sentiment": null,
-      "ai_summary": null
+      "url": "https://...",
+      "meta_description": "...",
+      "published_at": "2026-06-11T09:12:00Z",
+      "keyword": ["technology", "startups"],
+      "source": { "name": "...", "url": "https://...", "icon_url": "https://...", "priority": 1234 },
+      "media": { "image_url": "https://...", "video_url": null },
+      "ai": { "summary": null, "sentiment": null, "tag": null }
     }
   ],
-  "nextPage": "1718...",
-  "totalResults": 1234
+  "next_page": "1718...",
+  "total_results": 1234
 }
 ```
 
 ## Notes on paid fields
 
-Some response fields — `sentiment`, `ai_tag`, `ai_summary`, `ai_region`, `ai_org` — are only
-populated on paid newsdata.io plans. On the free plan they come back empty, and the widget
-degrades cleanly: sentiment badges are simply omitted, and the aggregate sentiment bar shows
-sample values with a caption noting that live sentiment requires a paid plan. Keyword tags
-are available on the free plan and are always shown when present.
+Some response fields — the AI enrichment under `ai` (`ai.sentiment`, `ai.tag`, `ai.summary`,
+`ai.region`, `ai.organization`) and the full-text `content` — are only populated on paid
+newsdata.io plans. On the free plan they come back empty, and the widget degrades cleanly:
+sentiment badges are simply omitted, and the aggregate sentiment bar shows sample values with
+a caption noting that live sentiment requires a paid plan. The `keyword` tags are available on
+the free plan and are always shown when present.
+
+When they are present, the widget reads `ai.sentiment` whether it arrives as an object
+(`{ "label": "positive", "score": { ... } }`) or a plain string, and `ai.tag` whether it is an
+array or a comma-separated string.
 
 To forward paid query parameters (for example `sentiment`) when you do have a paid plan, set
 `ENABLE_PAID=1` before starting the server. If newsdata.io rejects a paid parameter, the

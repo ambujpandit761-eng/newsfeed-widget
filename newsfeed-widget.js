@@ -12,6 +12,9 @@
     showChart: true
   };
 
+  // Sentiment labels the widget knows how to colour.
+  var SENTIMENTS = { positive: true, neutral: true, negative: true };
+
   function el(tag, cls, html) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -29,9 +32,10 @@
 
   function timeAgo(str) {
     if (!str) return '';
-    var d = new Date(String(str).replace(' ', 'T') + 'Z');
+    // published_at is RFC 3339, e.g. 2026-10-22T06:15:00Z (or with an offset)
+    var d = new Date(String(str));
     if (isNaN(d.getTime())) return esc(str);
-    var s = Math.floor((Date.now() - d.getTime()) / 1000);
+    var s = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
     if (s < 60) return s + 's ago';
     var m = Math.floor(s / 60);
     if (m < 60) return m + 'm ago';
@@ -40,9 +44,49 @@
     return Math.floor(h / 24) + 'd ago';
   }
 
+  // Paid fields on a free key may come back as a short plan notice instead of data.
+  function isPlanNotice(s) {
+    return /only available in|paid plan/i.test(String(s));
+  }
+
+  // keyword is an array (or null); ai.tag / ai.region / ai.organization may be
+  // an array, a comma-separated string, or null. Normalise to a clean list.
   function asArray(v) {
     if (!v) return [];
-    return Array.isArray(v) ? v : [v];
+    var arr = Array.isArray(v) ? v : (typeof v === 'string' ? v.split(',') : []);
+    var out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var t = arr[i] == null ? '' : String(arr[i]).trim();
+      if (t && !isPlanNotice(t)) out.push(t);
+    }
+    return out;
+  }
+
+  // ai.sentiment may be an object {label, score}, a plain string, or null
+  // (not populated on the free plan). Returns a known label or null.
+  function sentimentOf(a) {
+    var ai = a && a.ai;
+    var s = ai ? ai.sentiment : null;
+    if (!s) return null;
+    var label = typeof s === 'string' ? s : s.label;
+    if (!label) return null;
+    label = String(label).trim().toLowerCase();
+    return SENTIMENTS.hasOwnProperty(label) ? label : null;
+  }
+
+  // ai.summary is a paid field: may be null, absent, or a plan notice.
+  function aiSummaryOf(a) {
+    var s = a && a.ai ? a.ai.summary : null;
+    if (typeof s !== 'string') return '';
+    s = s.trim();
+    return s && !isPlanNotice(s) ? s : '';
+  }
+
+  function sourceName(a) {
+    var src = a.source || {};
+    if (src.name) return src.name;
+    if (src.url) return String(src.url).replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+    return 'unknown source';
   }
 
   function Widget(opts) {
@@ -121,7 +165,7 @@
           return;
         }
         self.articles = self.articles.concat(items);
-        self.nextPage = res.body.nextPage || null;
+        self.nextPage = res.body.next_page || null;
         for (var i = 0; i < items.length; i++) self.list.appendChild(self._card(items[i]));
         self._chart();
         var n = self.articles.length;
@@ -137,26 +181,28 @@
 
   Widget.prototype._card = function (a) {
     var card = el('article', 'nf-card');
+    var media = a.media || {};
 
-    if (a.image_url) {
+    if (media.image_url) {
       var img = el('img', 'nf-img');
       img.loading = 'lazy';
       img.alt = '';
-      img.src = a.image_url;
+      img.src = media.image_url;
       img.addEventListener('error', function () { img.style.display = 'none'; });
       card.appendChild(img);
     }
 
     var body = el('div', 'nf-body');
 
-    // sentiment badge: a paid field, simply absent on the free plan
-    if (a.sentiment) {
-      body.appendChild(el('span', 'nf-badge nf-sent-' + esc(a.sentiment), esc(a.sentiment)));
+    // sentiment badge: ai.sentiment is a paid field, simply absent on the free plan
+    var sentiment = sentimentOf(a);
+    if (sentiment) {
+      body.appendChild(el('span', 'nf-badge nf-sent-' + sentiment, esc(sentiment)));
     }
 
     var h = el('h3', 'nf-card-title');
     var link = el('a');
-    link.href = a.link || '#';
+    link.href = a.url || '#';
     link.target = '_blank';
     link.rel = 'noopener';
     link.textContent = a.title || '(untitled)';
@@ -164,24 +210,24 @@
     body.appendChild(h);
 
     var meta = el('div', 'nf-meta');
-    var src = a.source_name || a.source_id || 'unknown source';
-    meta.textContent = src + (a.pubDate ? ' \u00b7 ' + timeAgo(a.pubDate) : '');
+    meta.textContent = sourceName(a) + (a.published_at ? ' \u00b7 ' + timeAgo(a.published_at) : '');
     body.appendChild(meta);
 
-    var summary = a.ai_summary || a.description;
+    var aiSummary = aiSummaryOf(a);
+    var summary = aiSummary || a.meta_description;
     if (summary) {
-      var s = el('p', a.ai_summary ? 'nf-summary nf-ai' : 'nf-summary', esc(summary));
-      if (a.ai_summary) s.title = 'AI summary (newsdata.io)';
+      var s = el('p', aiSummary ? 'nf-summary nf-ai' : 'nf-summary', esc(summary));
+      if (aiSummary) s.title = 'AI summary (newsdata.io)';
       body.appendChild(s);
     }
 
-    // chips: ai_tag (paid field) followed by keywords (free field)
+    // chips: ai.tag (paid field) followed by keyword (free field)
     var tags = el('div', 'nf-tags');
-    asArray(a.ai_tag).slice(0, 4).forEach(function (t) {
-      if (t) tags.appendChild(el('span', 'nf-chip nf-chip-ai', esc(t)));
+    asArray(a.ai ? a.ai.tag : null).slice(0, 4).forEach(function (t) {
+      tags.appendChild(el('span', 'nf-chip nf-chip-ai', esc(t)));
     });
-    asArray(a.keywords).slice(0, 5).forEach(function (t) {
-      if (t) tags.appendChild(el('span', 'nf-chip', '#' + esc(t)));
+    asArray(a.keyword).slice(0, 5).forEach(function (t) {
+      tags.appendChild(el('span', 'nf-chip', '#' + esc(t)));
     });
     if (tags.childNodes.length) body.appendChild(tags);
 
@@ -194,8 +240,9 @@
     var counts = { positive: 0, neutral: 0, negative: 0 };
     var total = 0;
     this.articles.forEach(function (a) {
-      if (a.sentiment && counts.hasOwnProperty(a.sentiment)) {
-        counts[a.sentiment]++;
+      var label = sentimentOf(a);
+      if (label) {
+        counts[label]++;
         total++;
       }
     });
